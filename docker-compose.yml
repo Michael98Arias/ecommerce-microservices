@@ -1,0 +1,80 @@
+networks:
+  ecommerce-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: ecommerce-db
+    restart: always
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: secret123
+      POSTGRES_DB: ecommerce
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - ecommerce-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d ecommerce"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  products-service:
+    build:
+      context: ./products-service
+      dockerfile: Dockerfile
+    container_name: products-service
+    restart: always
+    ports:
+      - "3001:3000"
+    environment:
+      DATABASE_URL: postgresql://admin:secret123@postgres:5432/ecommerce?schema=public
+      NODE_ENV: development
+    command: sh -c "npx prisma db push --url 'postgresql://admin:secret123@postgres:5432/ecommerce?schema=public' && node dist/main"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - ecommerce-network
+
+  orders-service:
+    build:
+      context: ./orders-service
+      dockerfile: Dockerfile
+    container_name: orders-service
+    restart: always
+    ports:
+      - "3002:3000"
+    environment:
+      DATABASE_URL: postgresql://admin:secret123@postgres:5432/ecommerce?schema=public
+      PRODUCTS_SERVICE_URL: http://products-service:3000
+      NODE_ENV: development
+    command: sh -c "npx prisma db push --url 'postgresql://admin:secret123@postgres:5432/ecommerce?schema=public' && node dist/main"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      products-service:
+        condition: service_started
+    networks:
+      - ecommerce-network
+
+  api-gateway:
+    image: nginx:alpine
+    container_name: api-gateway
+    restart: always
+    ports:
+      - "3000:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - products-service
+      - orders-service
+    networks:
+      - ecommerce-network

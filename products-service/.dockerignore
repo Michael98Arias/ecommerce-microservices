@@ -1,0 +1,6 @@
+node_modules
+dist
+.env
+generated
+prisma.config.d.ts
+tsconfig.build.tsbuildinfo
